@@ -1,0 +1,68 @@
+name: Deploy Static Web Game & Privacy Policy to GitHub Pages
+
+# Repositório público separado: esferreira/logicabook
+# - Publica apenas os artefatos estáticos Web compilados (sem código-fonte), .nojekyll e /privacidade/.
+# - Todas as GitHub Actions estão fixadas por SHA de commit.
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout public site repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Prepare static site artifact (_site)
+        run: |
+          for f in index.html favicon.svg privacidade/index.html; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Arquivo obrigatório ausente: $f"
+              exit 1
+            fi
+          done
+          if grep -rnE '<<|&lt;&lt;' privacidade/; then
+            echo "::error::Marcadores pendentes encontrados em privacidade/!"
+            exit 1
+          fi
+          mkdir -p _site/privacidade _site/assets
+          cp .nojekyll _site/.nojekyll
+          cp index.html favicon.svg _site/
+          for opt in manifest.webmanifest registerSW.js sw.js; do
+            if [ -f "$opt" ]; then cp "$opt" _site/; fi
+          done
+          for wb in workbox-*.js; do
+            if [ -f "$wb" ]; then cp "$wb" _site/; fi
+          done
+          cp -r assets/* _site/assets/
+          cp privacidade/index.html _site/privacidade/index.html
+          if [ -f privacidade/privacidade.md ]; then
+            cp privacidade/privacidade.md _site/privacidade/privacidade.md
+          fi
+
+      - name: Configure Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
